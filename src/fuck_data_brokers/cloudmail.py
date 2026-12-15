@@ -128,8 +128,12 @@ def configure_mirrorhub(profile):
     link = prompts.ask('Sign-in link from Espejito')
     settings = {'transport': 'mirrorhub', 'email': profile['email'], 'host': mirrorhub.host_of(link), 'remember': True}
     token = mirrorhub.login(settings['host'], mirrorhub.code_of(link))
-    mailbox = mirrorhub.MirrorHub(token, settings)
-    verify_mailbox(mailbox.address, settings['email'])
+    try:
+        mailbox = mirrorhub.MirrorHub(token, settings)
+        verify_mailbox(mailbox.address, settings['email'])
+    except errors.Oops:
+        mirrorhub.logout(settings['host'], token)  # the link is used up: no device is left signed in with no one keeping its token
+        raise
     mailsettings.save(settings, token)
     print('Signed in to Espejito at ' + settings['host'] + '. Letters will go from addresses at ' + mailbox.domain + '.'
           + ('' if mailbox.sending else '\nEspejito cannot send yet (its sending is not set up); letters wait until it can.'))

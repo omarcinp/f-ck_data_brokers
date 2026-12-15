@@ -14,18 +14,23 @@ the other side is `brain/mirror_brain/mailbox.py` and `mail_api.py` in mirror-hu
   (`POST /app/api/mail/aliases` with `purpose: data_broker`, `ref`: the broker's key here, its domains as `allowed`
   and its privacy address as `recipients`). Asked again for the same key, Espejito gives the same address. It is
   saved on the broker as `alias`, and `person.for_broker` writes from it: the letter says it is written from an
-  address used only for this request and gives the addresses brokers know to find you by.
+  address used only for this request and gives the addresses brokers know to find you by. A broker whose address
+  changes in the registry is asked for again (the same address, which may now write to the new one).
 - **Sending.** `send` posts each letter to `POST /app/api/mail/send`. Espejito sends only from a broker's address and
-  only to that broker, at most 200 a day (its `MAIL_SEND_DAILY`), and records every one. The ID Cloudflare gives a
-  letter is kept, so a bounce that quotes it is believed. When the day is full, `send` stops; run it again tomorrow
-  and nothing goes twice.
-- **Replies.** `inbox` asks for all mail to the broker addresses at once (`GET /app/api/mail/recent`) and reads each
-  reply whole (`GET /app/api/mail/messages/{id}/raw`), exactly as it reads any other mailbox.
+  only to that broker, at most 5 a day from one address and 200 in all (its `MAIL_SEND_DAILY`), and records every
+  one. The ID Cloudflare gives a letter is kept, so a bounce that quotes it is believed. When the day is full,
+  `send` stops; run it again tomorrow and nothing goes twice. A letter Espejito will not send (its address turned
+  off, or full for the day) stays queued and is named; the rest still go. A follow-up to a letter that went from
+  your own address before says so first, so the broker can find the request.
+- **Replies.** `inbox` asks for all mail to the broker addresses at once (`GET /app/api/mail/recent`, a page at a
+  time) and reads each reply whole (`GET /app/api/mail/messages/{id}/raw`), exactly as it reads any other mailbox.
 - **Leaks.** Mail to a broker's address from anyone but that broker or the privacy platform it answers through
-  (OneTrust, Zendesk…) is a leak. `inbox` lists each once, naming the broker that had the address; Espejito keeps the
+  (OneTrust, Zendesk…) is a leak, unless it names the broker's request: then it is shown as a reply from an address
+  that is not theirs, to read yourself. `inbox` lists each leak once, naming the broker that had the address; Espejito keeps the
   whole email and its `Received`/`Authentication-Results` lines.
 
 ## Switching it off
 
 `setup --mail clear` (or any other `--mail`) stops it: letters not sent yet are written again from your own address.
-The addresses stay in Espejito, which you can turn off one by one in the app.
+The addresses stay in Espejito, which you can turn off one by one in the app (a letter from a turned-off address is
+not sent until it is on again).

@@ -158,6 +158,17 @@ def send_queue(state, limit):
     return [i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)]
 
 
+def moved(profile, request, item):
+    """A follow-up to a letter that went from another of your addresses (before Espejito's addresses were set up)
+    says so first, so the broker can find the request it answers."""
+    before = request.get('sent_from') or (profile['email'] if request.get('sent_at') else '')
+    if item['label'] == 'request' or not before or before.lower() == str(item.get('sender', '')).lower():
+        return item
+    return dict(item, body='My request ' + request['ref'] + ' was sent from ' + before + '. I now write about it from '
+                + item['sender'] + ', an address I use only for privacy requests: please do not add it to your records, '
+                'and reply to it or to ' + before + '.\n\n' + item['body'])
+
+
 def send_all(state, limit=20, password=None, interactive=False):
     """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
     the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
@@ -168,7 +179,8 @@ def send_all(state, limit=20, password=None, interactive=False):
         client = aliases(state, profile, [state['requests'][i['ref']]['broker'] for i in items])
         if redraft(state):
             items = send_queue(state, limit)
-    items = [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']) for i in items]
+    items = [moved(profile, state['requests'][i['ref']], dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']))
+             for i in items]
 
     def accepted(item, bounced=False):
         request = state['requests'][item['ref']]
@@ -185,6 +197,7 @@ def send_all(state, limit=20, password=None, interactive=False):
         if item.get('message_id'):  # the last few IDs its letters went out with: a bounce that carries one is believed
             request['sent_ids'] = (request.get('sent_ids') or [])[-9:] + [item['message_id']]
         if item['label'] == 'request':
+            request['sent_from'] = item.get('sender') or profile['email']
             mark_sent(state, [item['ref']])
             done.append(item['ref'])
         else:
@@ -198,7 +211,8 @@ def send_all(state, limit=20, password=None, interactive=False):
         if state.get('simplelogin'):
             items = (simplelogin.route(state, item) for item in items)
         if settings.get('transport') in cloudmail.PROVIDERS:
-            outbound.api_send(client or cloudmail.connect(settings, interactive), profile, items, accepted)
+            outbound.api_send(client or cloudmail.connect(settings, interactive), profile, items, accepted,
+                              lambda item, why: done.append(item['ref'] + ' (not sent: ' + why + ')'))
         else:
             outbound.smtp_send(profile, items, password, accepted)
     except errors.Oops as problem:

@@ -147,6 +147,8 @@ def leaks(state, found, seen):
         broker = state['brokers'].get(key)
         if not broker:
             continue
+        if any(r['broker'] == key and r['ref'] in subject for r in state['requests'].values()):
+            continue  # it names this broker's request: an answer from a company Espejito does not know, read as a reply
         refs = sorted((r for r in state['requests'].values() if r['broker'] == key), key=lambda r: r.get('sent_at') or 0)
         out.append({'ref': refs[-1]['ref'] if refs else '', 'broker': broker['name'], 'kind': 'leak', 'answer': None,
                     'meaning': 'LEAK: ' + (sender or domain or 'someone') + ' wrote to ' + str(broker.get('alias', 'the address')) + ' on '

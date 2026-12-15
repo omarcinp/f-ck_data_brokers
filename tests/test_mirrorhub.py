@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 from fuck_data_brokers import cli, cloudmail, errors, inbound, mailapi, mailsettings, mirrorhub, person, prompts, records, storage, tracker, vault
 
@@ -20,7 +21,7 @@ class Espejito:
 
     def __init__(self, real_email='avery@example.com', sending=True):
         self.real_email, self.sending = real_email, sending
-        self.aliases, self.sent, self.mail, self.calls, self.daily_limit = {}, [], [], [], None
+        self.aliases, self.sent, self.mail, self.calls, self.daily_limit, self.off, self.logged_out = {}, [], [], [], None, set(), False
 
     def request(self, host, path, headers, body=None, expect=(200,), raw=False, limit=0):
         assert host == HOST and path.startswith('/app/api/'), (host, path)
@@ -33,14 +34,20 @@ class Espejito:
             return {'token': 'device-token', 'person': 'avery', 'name': 'Avery'}
         if headers.get('Authorization') != 'Bearer device-token':
             raise mailapi.Rejected(host, 401, b'{"error": "inicia sesi\\u00f3n otra vez"}')
+        if path == '/logout':
+            self.logged_out = True
+            return {'ok': True}
         if path == '/mail':
             return {'domain': HOST, 'ready': True, 'sending': self.sending, 'real_email': self.real_email, 'aliases': []}
         if path == '/mail/aliases':
             address = self.aliases.get(data['ref'], {}).get('address') or 'rio-jade-%d@%s' % (100 + len(self.aliases), HOST)
-            self.aliases[data['ref']] = dict(data, address=address)
+            known = self.aliases.get(data['ref'], {}).get('recipients', [])
+            self.aliases[data['ref']] = dict(data, address=address, recipients=known + [r for r in data['recipients'] if r not in known])
             return {'address': address, 'purpose': data['purpose'], 'ref': data['ref']}
         if path == '/mail/send':
             alias = next((a for a in self.aliases.values() if a['address'] == data['from']), None)
+            if alias is not None and alias['address'] in self.off:
+                raise mailapi.Rejected(host, 403, b'{"error": "esa direcci\\u00f3n est\\u00e1 apagada"}')
             if alias is None or data['to'] not in alias['recipients']:
                 raise mailapi.Rejected(host, 403, b'{"error": "esa direcci\\u00f3n solo le escribe a su broker"}')
             if self.daily_limit is not None and len(self.sent) >= self.daily_limit:
@@ -48,7 +55,8 @@ class Espejito:
             self.sent.append(data)
             return {'message_id': '<cf-%d@%s>' % (len(self.sent), HOST), 'from': data['from']}
         if path.startswith('/mail/recent?'):
-            return {'messages': [{k: v for k, v in m.items() if k != 'raw'} for m in self.mail]}
+            after = int(parse_qs(urlsplit(path).query)['after'][0])
+            return {'messages': [{k: v for k, v in m.items() if k != 'raw'} for m in self.mail if m['id'] > after][:3]}  # pages of 3
         if path.startswith('/mail/messages/') and path.endswith('/raw'):
             return next(m['raw'] for m in self.mail if '/%d/' % m['id'] in path)
         raise AssertionError(path)
@@ -120,6 +128,7 @@ class MirrorhubTests(FdbCase):
         code, shown = self.setup_mail()
         self.assertIn('does not match', shown)
         self.assertEqual(mailsettings.load(), {})
+        self.assertTrue(self.espejito.logged_out)  # the link is used up: the device it made is signed out again
 
     def test_each_broker_gets_its_own_address_once_and_letters_go_from_it(self):
         self.setup_mail()
@@ -180,13 +189,57 @@ class MirrorhubTests(FdbCase):
         self.assertIn(broker['name'], found[1]['meaning'])
         self.assertEqual(found[1]['ref'], letter['ref'])
         self.assertEqual(inbound.inbox(self.state), [])  # each once
-        downloads = [c[0] for c in self.espejito.calls if c[0].endswith('/raw')]
-        self.assertEqual(downloads, ['/app/api/mail/messages/1/raw'])  # a leak is never read as a reply
+
+    def test_a_sister_company_answering_the_request_is_a_reply_not_a_leak(self):
+        self.setup_mail()
+        letter = tracker.prepare(self.state, 1)[0]
+        tracker.send_all(self.state)
+        key = letter['broker']
+        for n in range(4):  # more than a page of auto-replies first
+            self.espejito.arrive(key, 'Bot <noreply@' + self.state['brokers'][key]['email'].rpartition('@')[2] + '>', 'Ticket %d' % n, 'Received.')
+        self.espejito.arrive(key, 'Privacy <privacy@parent-group.example>', 'Re: ' + letter['subject'], 'We have deleted your record.', leak=True)
+        found = inbound.inbox(self.state)
+        self.assertEqual(len(found), 5)  # past Espejito's page
+        self.assertNotIn('leak', [f['kind'] for f in found])  # it names the request: shown as a reply to read, not a leak
+        self.assertEqual(found[-1]['kind'], 'stranger')
+        self.assertIn('parent-group.example', found[-1]['meaning'])
+
+    def test_one_refused_letter_never_holds_up_the_rest(self):
+        self.setup_mail()
+        letters = tracker.prepare(self.state, 3)
+        first = self.state['brokers'][letters[0]['broker']]
+        self.espejito.off.add(first['alias'])  # turned off in the app
+        done = tracker.send_all(self.state)
+        self.assertEqual(done[1:], [l['ref'] for l in letters[1:]])
+        self.assertIn('not sent', done[0])
+        self.assertIn('off in Espejito', done[0])
+        self.assertEqual([r['ref'] for r in records.unsent(self.state)], [letters[0]['ref']])  # still queued
+
+    def test_a_broker_that_moves_its_address_is_asked_for_again(self):
+        self.setup_mail()
+        letter = tracker.prepare(self.state, 1)[0]
+        broker = self.state['brokers'][letter['broker']]
+        alias = broker['alias']
+        broker['email'] = 'privacy@new-home.example'
+        for request in self.state['requests'].values():
+            request['to'] = broker['email']
+        tracker.aliases(self.state, self.state['profile'], [letter['broker']])
+        self.assertEqual(broker['alias'], alias)  # the same address
+        self.assertIn('privacy@new-home.example', self.espejito.aliases[letter['broker']]['recipients'])
+
+    def test_a_follow_up_to_a_letter_sent_before_says_where_it_came_from(self):
+        request = {'ref': 'req-1', 'sent_at': 1, 'sent_from': 'avery@example.com'}
+        item = {'label': 'reminder', 'sender': 'rio-jade-100@' + HOST, 'body': 'Reminder.'}
+        moved = tracker.moved(self.state['profile'], request, item)
+        self.assertTrue(moved['body'].startswith('My request req-1 was sent from avery@example.com.'))
+        self.assertTrue(moved['body'].endswith('Reminder.'))
+        self.assertEqual(tracker.moved(self.state['profile'], {**request, 'sent_from': item['sender']}, item), item)
+        self.assertEqual(tracker.moved(self.state['profile'], request, {**item, 'label': 'request'})['body'], 'Reminder.')
 
     def test_a_broker_on_a_shared_mail_service_is_filed_under_a_name_of_its_own(self):
-        broker = {'name': 'Titan Locators', 'email': 'benlarocca626@gmail.com', 'website': '', 'rights_url': ''}
+        broker = {'name': 'Titan Locators', 'email': 'someone@gmail.com', 'website': '', 'rights_url': ''}
         self.assertEqual(mirrorhub.site_for('tx-titan-locators', broker), 'tx-titan-locators.invalid')
-        self.assertEqual(mirrorhub.site_for('x', {'email': 'privacy@acme-privacy.com', 'website': 'https://www.acme.com/about'}), 'acme.com')
+        self.assertEqual(mirrorhub.site_for('x', {'email': 'privacy@acme-privacy.example', 'website': 'https://www.acme.com/about'}), 'acme.com')
 
     def test_without_espejito_nothing_changes(self):
         letter = tracker.prepare(self.state, 1)[0]

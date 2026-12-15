@@ -73,6 +73,14 @@ def login(host, code):
     return token
 
 
+def logout(host, token):
+    """Signs this device out again (setup found the wrong mailbox): the token works for nothing after it."""
+    try:
+        call(host, '/logout', token, body={})
+    except errors.Oops:
+        pass
+
+
 def authorize(settings, refresh=None):
     """The device token. Saved, it is used as it is (it does not expire); otherwise a one-time link is exchanged."""
     if refresh:
@@ -118,6 +126,7 @@ class MirrorHub:
         address = made.get('address')
         if not isinstance(address, str) or not address.lower().endswith('@' + self.domain):
             raise errors.Oops('Espejito gave an address that is not on its own domain. Nothing was written.')
+        broker['alias_to'] = broker.get('email', '')  # it may write there: asked again if the broker moves
         return address.lower()
 
     def send(self, message):
@@ -133,25 +142,40 @@ class MirrorHub:
         try:
             answer = call(self.host, '/mail/send', self.token, body=fields)
         except Refused as problem:
+            if problem.status == 403 and 'ya envió' in problem.said:  # this address's day: the others may still go
+                raise errors.LetterRefused('its address has sent all it may today; it goes next time') from None
             if problem.status == 403 and 'hoy' in problem.said:
                 raise errors.Oops('Espejito has sent all it may today. Run "send" again tomorrow; nothing will be sent twice.') from None
+            if problem.status == 403 and 'apagada' in problem.said:
+                raise errors.LetterRefused('its address is off in Espejito; turn it on in the app (Correos) to send it') from None
+            if problem.status == 403:
+                raise errors.LetterRefused('Espejito would not send it from that address (' + problem.said + ')') from None
             raise
         ident = answer.get('message_id')
         return ident if isinstance(ident, str) and ident else None
 
     def _recent(self, since):
-        answer = call(self.host, '/mail/recent?' + urlencode({'since': int(max(0, since)), 'purpose': PURPOSE}), self.token,
-                      limit=16 * 1024 * 1024)
-        found = answer.get('messages')
-        if not isinstance(found, list):
-            raise errors.Oops('Espejito returned no message list.')
-        return found
+        """Every message since then, a page at a time (Espejito gives at most a few hundred at once)."""
+        out, after = [], 0
+        for _ in range(1000):
+            answer = call(self.host, '/mail/recent?' + urlencode({'since': int(max(0, since)), 'after': after, 'purpose': PURPOSE}),
+                          self.token, limit=16 * 1024 * 1024)
+            found = answer.get('messages')
+            if not isinstance(found, list):
+                raise errors.Oops('Espejito returned no message list.')
+            page = [m for m in found if isinstance(m, dict) and isinstance(m.get('id'), int) and m['id'] > after]
+            if not page:
+                return out
+            out.extend(page)
+            after = max(m['id'] for m in page)
+        return out
 
     @mailapi.message_list
     def messages(self, since):
-        """Replies to every broker address since a moment, as the other providers give them. A leak is not a reply."""
+        """Mail to every broker address since a moment, as the other providers give them. What Espejito calls a leak
+        is read too: a reply from a sister company that names the request is still the broker's answer."""
         for item in self._recent(since):
-            if item['leak'] or not item.get('has_raw'):
+            if not item.get('has_raw'):
                 continue
             url = '/mail/messages/' + quote(str(int(item['id'])), safe='') + '/raw'
             yield (item.get('from') or None, item.get('subject'), item.get('message_id') or None, float(item['at']),
@@ -174,8 +198,10 @@ def ensure(state, client, keys):
     made = 0
     for key in dict.fromkeys(keys):
         broker = state['brokers'].get(key)
-        if not broker or str(broker.get('alias', '')).endswith('@' + client.domain):
+        if not broker:
             continue
+        if str(broker.get('alias', '')).endswith('@' + client.domain) and broker.get('alias_to', '') == broker.get('email', ''):
+            continue  # it has one, and it may write to the broker's address as it is now
         broker['alias'] = client.alias(key, broker)
         made += 1
         storage.save(state)
