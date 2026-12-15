@@ -173,9 +173,9 @@ class MirrorHub:
     @mailapi.message_list
     def messages(self, since):
         """Mail to every broker address since a moment, as the other providers give them. What Espejito calls a leak
-        is read too: a reply from a sister company that names the request is still the broker's answer."""
+        is read only when it names a request (a sister company answering it); otherwise it is only a leak."""
         for item in self._recent(since):
-            if not item.get('has_raw'):
+            if not item.get('has_raw') or item.get('leak') and not re.search(r'req-[0-9a-f]{8}', str(item.get('subject', '')).lower()):
                 continue
             url = '/mail/messages/' + quote(str(int(item['id'])), safe='') + '/raw'
             yield (item.get('from') or None, item.get('subject'), item.get('message_id') or None, float(item['at']),

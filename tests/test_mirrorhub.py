@@ -235,6 +235,18 @@ class MirrorhubTests(FdbCase):
         self.assertTrue(moved['body'].endswith('Reminder.'))
         self.assertEqual(tracker.moved(self.state['profile'], {**request, 'sent_from': item['sender']}, item), item)
         self.assertEqual(tracker.moved(self.state['profile'], request, {**item, 'label': 'request'})['body'], 'Reminder.')
+        legacy = {'ref': 'req-1', 'sent_at': 1}  # sent before it was recorded (from an alias domain, maybe): no guess
+        self.assertEqual(tracker.moved(self.state['profile'], legacy, item), item)
+
+    def test_a_broker_writing_to_another_brokers_address_is_a_leak_even_with_a_request_of_its_own(self):
+        self.setup_mail()
+        letters = tracker.prepare(self.state, 2)
+        tracker.send_all(self.state)
+        seller, buyer = (self.state['brokers'][l['broker']] for l in letters)
+        self.espejito.arrive(letters[0]['broker'], buyer['email'], 'Special offer', 'We now have your file.', leak=True)
+        found = inbound.inbox(self.state)
+        self.assertEqual([f['kind'] for f in found], ['leak'])
+        self.assertIn(seller['name'], found[0]['meaning'])
 
     def test_a_broker_on_a_shared_mail_service_is_filed_under_a_name_of_its_own(self):
         broker = {'name': 'Titan Locators', 'email': 'someone@gmail.com', 'website': '', 'rights_url': ''}

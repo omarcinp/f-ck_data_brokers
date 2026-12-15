@@ -141,6 +141,7 @@ def leaks(state, found, seen):
     broker shared or sold it. Listed once each; it changes no request, and Espejito keeps the whole email as evidence."""
     out = []
     for key, domain, sender, subject, ident, arrived in found:
+        ident = 'leak:' + ident  # its own mark: reading the same mail as a reply never hides the leak
         if ident in seen:
             continue
         seen.add(ident)

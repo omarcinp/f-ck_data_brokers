@@ -161,7 +161,7 @@ def send_queue(state, limit):
 def moved(profile, request, item):
     """A follow-up to a letter that went from another of your addresses (before Espejito's addresses were set up)
     says so first, so the broker can find the request it answers."""
-    before = request.get('sent_from') or (profile['email'] if request.get('sent_at') else '')
+    before = request.get('sent_from') or ''  # recorded since Espejito's addresses: older letters are not guessed at
     if item['label'] == 'request' or not before or before.lower() == str(item.get('sender', '')).lower():
         return item
     return dict(item, body='My request ' + request['ref'] + ' was sent from ' + before + '. I now write about it from '
