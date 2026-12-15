@@ -26,7 +26,7 @@ def load(profile=None):
         if not isinstance(saved, dict) or not isinstance(saved.get('email'), str) or not saved['email']:
             raise ValueError()
         transport = saved.get('transport')
-        if transport not in ('smtp', 'graph', 'gmail') or not isinstance(saved.get('remember', False), bool):
+        if transport not in ('smtp', 'graph', 'gmail', 'mirrorhub') or not isinstance(saved.get('remember', False), bool):
             raise ValueError()
         if transport == 'smtp':
             for protocol in ('SMTP', 'IMAP'):
@@ -34,6 +34,9 @@ def load(profile=None):
                 if not isinstance(config, dict) or not all(isinstance(value, str) for value in config.values()):
                     raise ValueError()
             if not isinstance(saved.get('ca', ''), str):
+                raise ValueError()
+        elif transport == 'mirrorhub':
+            if not isinstance(saved.get('host'), str) or not re.fullmatch(r'([a-z0-9-]+\.)+[a-z]{2,}', saved['host']):
                 raise ValueError()
         else:
             for key in (('client_id', 'tenant') if transport == 'graph' else ('client_id',)):

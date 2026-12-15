@@ -78,13 +78,17 @@ def ready_message(profile, item, copy=False):
     return message
 
 
-def api_send(client, profile, items, sent):
+def api_send(client, profile, items, sent, refused=lambda item, why: None):
     for number, item in enumerate(items):
         if number:
             time.sleep(2)
         message = ready_message(profile, item)
-        client.send(message)
-        sent(dict(item, message_id=message['Message-ID']))
+        try:
+            given = client.send(message)  # a provider that writes its own Message-ID (Espejito's) says which
+        except errors.LetterRefused as why:  # this one letter stays queued; the rest still go
+            refused(item, str(why))
+            continue
+        sent(dict(item, message_id=given if isinstance(given, str) and given else message['Message-ID']))
 
 
 def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: None):

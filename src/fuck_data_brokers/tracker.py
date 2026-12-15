@@ -3,7 +3,7 @@
 import os
 import smtplib
 
-from . import addresses, clock, cloudmail, errors, formcheck, inbound, laws, mailsettings, outbound, pages, person, records, replies, roster, simplelogin, storage, templates
+from . import addresses, clock, cloudmail, errors, formcheck, inbound, laws, mailsettings, mirrorhub, outbound, pages, person, records, replies, roster, simplelogin, storage, templates
 
 
 def prepare(state, limit=20, match='', forms=False, everything=False):
@@ -13,12 +13,16 @@ def prepare(state, limit=20, match='', forms=False, everything=False):
     # A broker that said "done" or "nothing here" is asked again after AGAIN_DAYS: they buy the same data again. No law sets the number.
     asked = {r['broker'] for r in state['requests'].values() if forms or r['state'] not in ('done', 'no_record') or r['sent_at'] > clock.now() - AGAIN_DAYS * clock.DAY}
     asked |= {state['brokers'][key].get('same_as') for key in asked if key in state['brokers']} - {None}  # a letter to one copy of a company asks the company
-    skipped, want, made = set(state.get('skip', [])), str(match or '').strip().lower(), []
+    skipped, want, chosen, made = set(state.get('skip', [])), str(match or '').strip().lower(), [], []
     for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
-        if len(made) >= limit:
+        if len(chosen) >= limit:
             break
         if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or not app_ok(state, key, want) or profile['place'] not in broker.get('only', laws.PLACES) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
             continue
+        chosen.append((key, broker))
+    if chosen:  # a form's email field gets the broker's own address too
+        aliases(state, profile, [key for key, _ in chosen])
+    for key, broker in chosen:
         ref = records.new_ref()
         mine = person.for_broker(profile, broker)
         subject, body = write_letter(mine, broker, key, law, ref, forms, everything)
@@ -28,6 +32,18 @@ def prepare(state, limit=20, match='', forms=False, everything=False):
         state['requests'][ref] = request
         made.append(request)
     return made
+
+
+def aliases(state, profile, keys, client=None):
+    """With Espejito's private addresses on (setup --mail mirrorhub), each of these brokers gets its own address before
+    anything is written to it. Returns the mailbox it asked, to send through too."""
+    if not profile.get('alias_service') or not keys:
+        return client
+    client = client or cloudmail.connect(mailsettings.load(profile))
+    if not callable(getattr(client, 'alias', None)):
+        raise errors.Oops('Each broker gets its own address only through Espejito: run setup --mail mirrorhub again.')
+    mirrorhub.ensure(state, client, keys)
+    return client
 
 
 def app_ok(state, key, want):
@@ -142,13 +158,29 @@ def send_queue(state, limit):
     return [i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)]
 
 
+def moved(profile, request, item):
+    """A follow-up to a letter that went from another of your addresses (before Espejito's addresses were set up)
+    says so first, so the broker can find the request it answers."""
+    before = request.get('sent_from') or ''  # recorded since Espejito's addresses: older letters are not guessed at
+    if item['label'] == 'request' or not before or before.lower() == str(item.get('sender', '')).lower():
+        return item
+    return dict(item, body='My request ' + request['ref'] + ' was sent from ' + before + '. I now write about it from '
+                + item['sender'] + ', an address I use only for privacy requests: please do not add it to your records, '
+                'and reply to it or to ' + before + '.\n\n' + item['body'])
+
+
 def send_all(state, limit=20, password=None, interactive=False):
     """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
     the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
     An address the server refuses is a bounce, as if they had written back, and never holds up the rest."""
     profile = person.need_profile(state)
-    items, done = send_queue(state, limit), []
-    items = [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']) for i in items]
+    items, done, client = send_queue(state, limit), [], None
+    if profile.get('alias_service') and items:  # every broker written from its own address: letters written before get theirs now
+        client = aliases(state, profile, [state['requests'][i['ref']]['broker'] for i in items])
+        if redraft(state):
+            items = send_queue(state, limit)
+    items = [moved(profile, state['requests'][i['ref']], dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']))
+             for i in items]
 
     def accepted(item, bounced=False):
         request = state['requests'][item['ref']]
@@ -165,6 +197,7 @@ def send_all(state, limit=20, password=None, interactive=False):
         if item.get('message_id'):  # the last few IDs its letters went out with: a bounce that carries one is believed
             request['sent_ids'] = (request.get('sent_ids') or [])[-9:] + [item['message_id']]
         if item['label'] == 'request':
+            request['sent_from'] = item.get('sender') or profile['email']
             mark_sent(state, [item['ref']])
             done.append(item['ref'])
         else:
@@ -178,7 +211,8 @@ def send_all(state, limit=20, password=None, interactive=False):
         if state.get('simplelogin'):
             items = (simplelogin.route(state, item) for item in items)
         if settings.get('transport') in cloudmail.PROVIDERS:
-            outbound.api_send(cloudmail.connect(settings, interactive), profile, items, accepted)
+            outbound.api_send(client or cloudmail.connect(settings, interactive), profile, items, accepted,
+                              lambda item, why: done.append(item['ref'] + ' (not sent: ' + why + ')'))
         else:
             outbound.smtp_send(profile, items, password, accepted)
     except errors.Oops as problem:

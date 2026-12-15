@@ -8,7 +8,7 @@ import re
 import time
 from urllib.parse import quote, urlencode, urlsplit
 
-from . import errors, gmail, mailapi, mailsettings, prompts, vault
+from . import errors, gmail, mailapi, mailsettings, mirrorhub, prompts, vault
 
 
 def form(host, path, fields):
@@ -93,7 +93,8 @@ class Graph:
             path = next_page.path + '?' + next_page.query
 
 
-PROVIDERS = {'graph': (microsoft, Graph), 'gmail': (gmail.google, gmail.Gmail)}
+PROVIDERS = {'graph': (microsoft, lambda token, settings: Graph(token)), 'gmail': (gmail.google, lambda token, settings: gmail.Gmail(token)),
+             'mirrorhub': (mirrorhub.authorize, mirrorhub.MirrorHub)}
 
 
 def verify_mailbox(actual, expected):
@@ -102,6 +103,8 @@ def verify_mailbox(actual, expected):
 
 
 def configure(profile, provider, remember):
+    if provider == 'mirrorhub':
+        return configure_mirrorhub(profile)
     settings = {'transport': provider, 'email': profile['email'], 'client_id': prompts.ask('OAuth application client ID')}
     if not settings['client_id']:
         raise errors.Oops('Enter the client ID from your own app registration.')
@@ -117,13 +120,33 @@ def configure(profile, provider, remember):
     print('Saved the mail settings for ' + provider + '. Use setup --mail clear to remove them.')
 
 
+def configure_mirrorhub(profile):
+    """Espejito's private addresses: a one-time sign-in link for this device, whose token is always saved (a link
+    works once, so there is no signing in again each run)."""
+    print('Each broker will be written from an address of its own in Espejito, made for it alone; replies and leaks are read there.\n'
+          'Ask Espejito for a sign-in link for a new app, and paste it here.')
+    link = prompts.ask('Sign-in link from Espejito')
+    settings = {'transport': 'mirrorhub', 'email': profile['email'], 'host': mirrorhub.host_of(link), 'remember': True}
+    token = mirrorhub.login(settings['host'], mirrorhub.code_of(link))
+    try:
+        mailbox = mirrorhub.MirrorHub(token, settings)
+        verify_mailbox(mailbox.address, settings['email'])
+    except errors.Oops:
+        mirrorhub.logout(settings['host'], token)  # the link is used up: no device is left signed in with no one keeping its token
+        raise
+    mailsettings.save(settings, token)
+    print('Signed in to Espejito at ' + settings['host'] + '. Letters will go from addresses at ' + mailbox.domain + '.'
+          + ('' if mailbox.sending else '\nEspejito cannot send yet (its sending is not set up); letters wait until it can.'))
+    return settings
+
+
 def sign_in(settings, refresh=None, access=None):
     authorize, client = PROVIDERS[settings['transport']]
     tokens = {'access_token': access} if access else authorize(settings, refresh)
     token = tokens.get('access_token')
     if not isinstance(token, str) or not token:
         raise errors.Oops('Sign-in did not provide an access token. Check the app permissions.')
-    mailbox = client(token)
+    mailbox = client(token, settings)
     verify_mailbox(mailbox.address, settings['email'])
     renewed = tokens.get('refresh_token')
     if renewed is not None and not isinstance(renewed, str):
