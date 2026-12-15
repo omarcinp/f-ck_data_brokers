@@ -122,6 +122,16 @@ Enable the Gmail API in your own Google Cloud project and create a [desktop OAut
 
 Without `--remember`, sign-in happens during `send` or `inbox`. Add `--remember` to the setup command to store a refresh token for scheduled runs. Keep the desktop client secret available in the environment for token refresh. A current `FDB_GMAIL_ACCESS_TOKEN` also works for unattended runs.
 
+### Send from Espejito's private addresses (this fork)
+
+If you run [mirror-hub](https://github.com/omarcinp/mirror-hub)'s Espejito, each broker can be written from an address of its own in Espejito's private mailbox, made for that broker alone (such as `rio-jade-410@` followed by Espejito's mail domain). Letters still give brokers the addresses they know, so they can find you, and ask them not to add the new one. Espejito lets each address write only to its own broker, and mail to it from anyone else is a leak: that broker shared or sold it. `inbox` lists each leak once, and Espejito keeps the whole email as evidence for a complaint.
+
+1. In the Espejito app, set your real email (Correos) to your first email here, and ask Espejito for a sign-in link for a new app.
+2. Run `python fuck_data_brokers.py setup --mail mirrorhub` and paste the link. The device token it gets is kept in your system password manager.
+3. Run `letters`, `send` and `inbox` as usual. Letters written before get their broker's address when they are sent.
+
+Espejito has to be set up to send (Cloudflare Email Service; `docs/mail.md` in mirror-hub). New Cloudflare accounts send only a few a day at first, so use `send --limit`. Details: [docs/mirrorhub.md](docs/mirrorhub.md).
+
 ### Send through SimpleLogin
 
 Use the mailbox that owns the alias as your first email in setup. Mark it reply-only and give the addresses brokers know if you want to keep that mailbox out of the letter. Otherwise the letter still lists it for lookup.

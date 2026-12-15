@@ -9,7 +9,7 @@ from . import commands, errors, mcp_server, menu, prompts, registry, replies, ro
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
     ('setup', 'tell it who you are or configure mail', [
-        ('--mail', dict(choices=['smtp', 'bridge', 'graph', 'gmail', 'clear'], help='configure SMTP and IMAP, Proton Mail Bridge or OAuth, or clear saved settings')),
+        ('--mail', dict(choices=['smtp', 'bridge', 'graph', 'gmail', 'mirrorhub', 'clear'], help='configure SMTP and IMAP, Proton Mail Bridge, OAuth, Espejito\'s private addresses (mirrorhub: one per broker), or clear saved settings')),
         ('--simplelogin', dict(metavar='auto|ID|off', help='send through a new SimpleLogin alias per broker, a specific alias ID, or switch off')),
         ('--remember', dict(action='store_true', help='save mail credentials in the system password manager'))]), ('brokers', 'download the public list of data brokers', []),
     ('add', 'add one broker by hand', [('name', {}), ('email', {}), ('website', dict(nargs='?', default=''))]),

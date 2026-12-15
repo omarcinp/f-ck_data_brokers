@@ -83,8 +83,8 @@ def api_send(client, profile, items, sent):
         if number:
             time.sleep(2)
         message = ready_message(profile, item)
-        client.send(message)
-        sent(dict(item, message_id=message['Message-ID']))
+        given = client.send(message)  # a provider that writes its own Message-ID (Espejito's) says which
+        sent(dict(item, message_id=given if isinstance(given, str) and given else message['Message-ID']))
 
 
 def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: None):

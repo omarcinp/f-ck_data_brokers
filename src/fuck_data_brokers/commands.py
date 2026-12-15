@@ -52,7 +52,7 @@ def do_setup(state, mail=None, remember=False):
         raise errors.Oops('Use --remember with setup --mail and a provider.')
     configure = cloudmail.configure if mail in cloudmail.PROVIDERS else mailsettings.configure
     if mail and (state.get('profile') or mail == 'clear'):
-        return configure(state.get('profile'), mail, remember)
+        return configure_mail(state, configure, mail, remember)
     old = dict(state.get('profile') or {})
     print('\nWhose details should the brokers remove? Your answers are saved on this computer.')
     print('When you send a request, the broker receives the details in that letter.')
@@ -117,7 +117,24 @@ def do_setup(state, mail=None, remember=False):
     if old['place'] == 'california':
         print('\n' + person.DROP_TIP)
     if mail:
-        configure(saved, mail, remember)
+        configure_mail(state, configure, mail, remember)
+
+
+def configure_mail(state, configure, mail, remember):
+    """Mail settings, and whether each broker gets an address of its own in Espejito (only while its mailbox sends)."""
+    configure(state.get('profile'), mail, remember)
+    profile = state.get('profile')
+    if not profile:
+        return
+    before = profile.get('alias_service')
+    if mail == 'mirrorhub':
+        profile['alias_service'] = 'mirrorhub'
+    else:
+        profile.pop('alias_service', None)
+    if before != profile.get('alias_service'):
+        rewritten = tracker.redraft(state)
+        if rewritten:
+            print(str(len(rewritten)) + ' letter' + 's' * (len(rewritten) != 1) + ' not sent yet were written again for this.')
 
 
 def do_import(state):

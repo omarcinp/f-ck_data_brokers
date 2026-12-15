@@ -19,7 +19,8 @@ def set_profile(state, name, email, city, region, country, place, email2='', rep
               (not alias_domain or re.fullmatch(r'([a-z0-9-]+\.)+[a-z]{2,}', alias_domain), 'That does not look like a domain, such as optout.example.com.')]
     if not all(fine for fine, _ in checks):
         raise errors.Oops(next(why for fine, why in checks if not fine))
-    state['profile'] = {'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {})}
+    kept = {key: state['profile'][key] for key in ('alias_service',) if key in (state.get('profile') or {})}  # set with the mail settings
+    state['profile'] = {**kept, 'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {})}
     return state['profile']
 
 
@@ -33,6 +34,8 @@ LEGAL = {'inc', 'llc', 'ltd', 'pty', 'limited', 'co', 'corp', 'corporation', 'lp
 def for_broker(profile, broker):
     """With your own catch-all domain, each broker gets an address of its own, such as spokeo@optout.example.com, named after it: mail
     sold on from it names the broker that sold it. It is reply-only: the letter still finds you by the addresses brokers know."""
+    if profile.get('alias_service') and broker.get('alias'):  # Espejito's address made for this broker alone (mirrorhub.py)
+        return {**profile, 'email': broker['alias'], 'email2': ', '.join(lookup_emails(profile)), 'reply_only': True}
     if not profile.get('alias_domain'):
         return profile
     words = [w for w in re.findall(r'[a-z0-9]+', str(broker.get('name', '')).lower().replace('.', '')) if w not in LEGAL]

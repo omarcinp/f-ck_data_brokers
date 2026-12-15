@@ -136,6 +136,25 @@ def unreadable(state, sent, seen, ref, raw, problem):
                        'so check it yourself: open it in your mail app, and if it answers your request, paste it with "reply".'}
 
 
+def leaks(state, found, seen):
+    """Mail to the address only one broker had, from someone else (Espejito's private addresses, mirrorhub.py): that
+    broker shared or sold it. Listed once each; it changes no request, and Espejito keeps the whole email as evidence."""
+    out = []
+    for key, domain, sender, subject, ident, arrived in found:
+        if ident in seen:
+            continue
+        seen.add(ident)
+        broker = state['brokers'].get(key)
+        if not broker:
+            continue
+        refs = sorted((r for r in state['requests'].values() if r['broker'] == key), key=lambda r: r.get('sent_at') or 0)
+        out.append({'ref': refs[-1]['ref'] if refs else '', 'broker': broker['name'], 'kind': 'leak', 'answer': None,
+                    'meaning': 'LEAK: ' + (sender or domain or 'someone') + ' wrote to ' + str(broker.get('alias', 'the address')) + ' on '
+                               + clock.day(arrived) + ' ("' + subject + '"). Only ' + broker['name'] + ' had that address, so it shared or sold it. '
+                               'Espejito kept the whole email as evidence; show it with your complaint (run "chase" for where to complain).'})
+    return out
+
+
 def yours(profile, mine, sender):
     """Mail you sent: from one of your addresses, or your own copy of a letter sent from a per-broker address."""
     return sender in mine or bool(profile.get('alias_domain')) and sender.endswith('@' + profile['alias_domain'])
@@ -240,6 +259,7 @@ def inbox(state, password=None, connect=None, missing=None, interactive=False):
     are also a customer of, is listed for you to read and changes nothing."""
     profile, out, seen = person.need_profile(state), [], set(state.get('read', []))
     mine = {address.lower() for address in person.own_emails(profile)}
+    mine |= {str(b['alias']).lower() for b in state['brokers'].values() if b.get('alias')}  # Espejito's, one per broker
     sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
     domains = {}
     for ref, request in sent.items():
@@ -279,6 +299,8 @@ def inbox(state, password=None, connect=None, missing=None, interactive=False):
                     pick = match_header(sender, subject, ident, arrived)
                     if pick:
                         consume(pick, download())
+            if callable(getattr(client if sent else None, 'leaks', None)):
+                out.extend(leaks(state, client.leaks(first - clock.DAY), seen))
             return out
         host = imap_host(profile)
         options = mailsettings.endpoint(profile, 'IMAP')
