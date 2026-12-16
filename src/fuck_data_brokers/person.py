@@ -5,14 +5,17 @@ import re
 from . import errors, laws
 
 
-def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain=''):
+def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain='', other_names=''):
     """reply_only: `email` is a mailbox made only for these requests, so no broker can hold it. Letters then give
     brokers only the addresses in `email2` to find you by, and ask them not to add the new address to your records.
-    alias_domain: your own catch-all domain; each broker is then written from an address of its own there."""
+    alias_domain: your own catch-all domain; each broker is then written from an address of its own there.
+    other_names: other names brokers may list you under (a shorter form, a former name), separated by commas."""
     name = ' '.join(name.split()) if isinstance(name, str) else ''
     email, reply_only, alias_domain = str(email).strip(), reply_only is True, str(alias_domain or '').strip().lower().lstrip('@')
     others = [address.strip() for address in str(email2 or '').split(',') if address.strip()]  # brokers may hold several
     email2 = ', '.join(others)
+    aka = [' '.join(n.split()) for n in str(other_names or '').split(',') if any(c.isalpha() for c in n)]
+    other_names = ', '.join(dict.fromkeys(n for n in aka if n.casefold() != name.casefold()))
     checks = [(any(c.isalpha() for c in name), 'Enter your full legal name as you use it.'), (all(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address) for address in [email] + others), 'That does not look like an email address.'),
               (email.lower() not in (address.lower() for address in others), 'The other email has to be different from the first one.'), (place in laws.PLACES, 'Where you live must be one of: ' + ', '.join(laws.PLACES)),
               (email2 or not reply_only, 'An address used only for privacy requests needs the address brokers know as the other email, so they can find you.'),
@@ -20,7 +23,7 @@ def set_profile(state, name, email, city, region, country, place, email2='', rep
     if not all(fine for fine, _ in checks):
         raise errors.Oops(next(why for fine, why in checks if not fine))
     kept = {key: state['profile'][key] for key in ('alias_service',) if key in (state.get('profile') or {})}  # set with the mail settings
-    state['profile'] = {**kept, 'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {})}
+    state['profile'] = {**kept, 'name': name, **({'other_names': other_names} if other_names else {}), 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {})}
     return state['profile']
 
 

@@ -122,6 +122,10 @@ Enable the Gmail API in your own Google Cloud project and create a [desktop OAut
 
 Without `--remember`, sign-in happens during `send` or `inbox`. Add `--remember` to the setup command to store a refresh token for scheduled runs. Keep the desktop client secret available in the environment for token refresh. A current `FDB_GMAIL_ACCESS_TOKEN` also works for unattended runs.
 
+### Other names you go by (this fork)
+
+Brokers may list you under a shorter form of your name or a former one. Run `python fuck_data_brokers.py setup --other-names "Avery Exampleton"` (several separated by commas, `-` to clear). Every letter then gives them as "Also known as" under your full legal name, and letters not sent yet are written again.
+
 ### Send from Espejito's private addresses (this fork)
 
 If you run [mirror-hub](https://github.com/omarcinp/mirror-hub)'s Espejito, each broker can be written from an address of its own in Espejito's private mailbox, made for that broker alone (such as `rio-jade-410@` followed by Espejito's mail domain). Letters still give brokers the addresses they know, so they can find you, and ask them not to add the new one. Espejito lets each address write only to its own broker, and mail to it from anyone else is a leak: that broker shared or sold it. `inbox` lists each leak once, and Espejito keeps the whole email as evidence for a complaint.

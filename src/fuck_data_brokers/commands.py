@@ -47,6 +47,19 @@ def region_prompt(country):
     return 'County, province, state or other region'
 
 
+def set_other_names(state, names):
+    """Other names brokers may list you under: every letter not sent yet is written again with them."""
+    profile = person.need_profile(state)
+    person.set_profile(state, profile['name'], profile['email'], profile.get('city', ''), profile.get('region', ''), profile.get('country', ''),
+                       profile['place'], profile.get('email2', ''), profile.get('reply_only') is True, profile.get('alias_domain', ''),
+                       '' if names.strip() == '-' else names)
+    saved = state['profile'].get('other_names')
+    print(('Letters will also give: ' + saved + '.') if saved else 'Letters give only ' + state['profile']['name'] + '.')
+    rewritten = tracker.redraft(state)
+    if rewritten:
+        print('Rewrote ' + str(len(rewritten)) + ' letters not sent yet.')
+
+
 def do_setup(state, mail=None, remember=False):
     if remember and mail in (None, 'clear'):
         raise errors.Oops('Use --remember with setup --mail and a provider.')
