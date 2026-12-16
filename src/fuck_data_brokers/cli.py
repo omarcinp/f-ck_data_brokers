@@ -10,6 +10,7 @@ from . import commands, errors, mcp_server, menu, prompts, registry, replies, ro
 COMMANDS = [
     ('setup', 'tell it who you are or configure mail', [
         ('--mail', dict(choices=['smtp', 'bridge', 'graph', 'gmail', 'mirrorhub', 'clear'], help='configure SMTP and IMAP, Proton Mail Bridge, OAuth, Espejito\'s private addresses (mirrorhub: one per broker), or clear saved settings')),
+        ('--other-names', dict(metavar='NAMES', help='other names brokers may list you under, separated by commas ("-" to clear); every letter gives them as "also known as"')),
         ('--simplelogin', dict(metavar='auto|ID|off', help='send through a new SimpleLogin alias per broker, a specific alias ID, or switch off')),
         ('--remember', dict(action='store_true', help='save mail credentials in the system password manager'))]), ('brokers', 'download the public list of data brokers', []),
     ('add', 'add one broker by hand', [('name', {}), ('email', {}), ('website', dict(nargs='?', default=''))]),
@@ -78,6 +79,12 @@ def run_command(args):
     state = storage.load()
     if args.command not in ('brokers', 'auto'):  # these two bring the list up to date themselves, and say what came new
         roster.keep_current(state)
+    if args.command == 'setup' and args.other_names is not None:
+        if args.mail or args.remember or args.simplelogin is not None:
+            raise errors.Oops('Set other names in a setup command of their own.')
+        commands.set_other_names(state, args.other_names)
+        storage.save(state)
+        return 0
     if args.command == 'setup' and args.simplelogin is not None:
         if args.mail or args.remember:
             raise errors.Oops('Configure your mailbox and SimpleLogin in separate setup commands.')

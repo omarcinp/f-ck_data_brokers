@@ -176,3 +176,27 @@ class ProfileTests(FdbCase):
             commands.do_setup(self.state)
         self.assertNotIn('alias_domain', self.state['profile'])
         self.assertIn('Letters will list all 3 email addresses', shown.getvalue())
+
+
+class OtherNamesTests(FdbCase):
+    def test_other_names_go_in_every_letter_once(self):
+        profile = person.set_profile(self.state, 'Avery Q. Exampleton', 'avery@example.com', 'Sampleville', 'WA', 'USA', 'us_other',
+                                     other_names='Avery Exampleton, avery q. exampleton, , Avery Exampleton')
+        self.assertEqual(profile['other_names'], 'Avery Exampleton')  # its own name and repeats left out
+        lines = templates.details(profile)
+        self.assertEqual(lines[:3], ['  Full legal name: Avery Q. Exampleton', '  Also known as: Avery Exampleton', '  Email address: avery@example.com'])
+        self.assertNotIn('other_names', person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', '', '', '', 'us_other'))
+        self.assertNotIn('Also known as', '\n'.join(templates.details(self.state['profile'])))
+
+    def test_setup_other_names_rewrites_unsent_letters(self):
+        from fuck_data_brokers import cli
+        self.person()
+        letter = tracker.prepare(self.state, 1)[0]
+        storage.save(self.state)
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            self.assertEqual(cli.main(['setup', '--other-names', 'Avery Q. Exampleton']), 0)
+        self.assertIn('Also known as: Avery Q. Exampleton', storage.load()['requests'][letter['ref']]['body'])
+        self.assertIn('Rewrote 1', shown.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main(['setup', '--other-names', '-'])
+        self.assertNotIn('other_names', storage.load()['profile'])

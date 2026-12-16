@@ -6,7 +6,7 @@ from . import clock, errors, laws, person
 def details(profile):
     location = where(profile)
     emails = person.lookup_emails(profile)
-    return ['  Full legal name: ' + profile['name'], '  Email address: ' + emails[0]] + ['  Other email address: ' + address for address in emails[1:]] + ['  Location (no street address): ' + location] * bool(location)
+    return ['  Full legal name: ' + profile['name']] + (['  Also known as: ' + profile['other_names']] if profile.get('other_names') else []) + ['  Email address: ' + emails[0]] + ['  Other email address: ' + address for address in emails[1:]] + ['  Location (no street address): ' + location] * bool(location)
 
 
 def where(profile):
