@@ -17,7 +17,8 @@ from urllib.parse import quote, urlencode, urlsplit
 from . import addresses, errors, mailapi, prompts, registry, storage
 
 EXAMPLE_HOST = 'espejito.example.com'
-API = '/app/api'
+# The app's public address: its proxy serves the brain's /app/ at the root (/api/... reaches /app/api/...).
+API = '/api'
 PURPOSE = 'data_broker'
 DEVICE_NAME = 'f*ck data brokers'
 

@@ -24,10 +24,10 @@ class Espejito:
         self.aliases, self.sent, self.mail, self.calls, self.daily_limit, self.off, self.logged_out = {}, [], [], [], None, set(), False
 
     def request(self, host, path, headers, body=None, expect=(200,), raw=False, limit=0):
-        assert host == HOST and path.startswith('/app/api/'), (host, path)
+        assert host == HOST and path.startswith('/api/'), (host, path)
         data = json.loads(body) if body else None
         self.calls.append((path, headers.get('Authorization'), data))
-        path = path[len('/app/api'):]
+        path = path[len('/api'):]
         if path == '/login':
             if data['code'] != 'Abc123_one-time':
                 raise mailapi.Rejected(host, 410, b'{"error": "ese c\\u00f3digo ya no sirve"}')
@@ -109,7 +109,7 @@ class MirrorhubTests(FdbCase):
         self.assertEqual(settings, {'transport': 'mirrorhub', 'email': 'avery@example.com', 'host': HOST, 'remember': True})
         self.assertEqual(list(self.keychain.values()), ['device-token'])
         self.assertEqual(self.state['profile']['alias_service'], 'mirrorhub')
-        self.assertEqual(self.espejito.calls[0], ('/app/api/login', None, {'code': 'Abc123_one-time', 'name': mirrorhub.DEVICE_NAME}))
+        self.assertEqual(self.espejito.calls[0], ('/api/login', None, {'code': 'Abc123_one-time', 'name': mirrorhub.DEVICE_NAME}))
         for place in (shown, json.dumps(self.state), Path(self.folder.name, 'mail.json').read_text()):
             self.assertNotIn('device-token', place)
         # Its details again (issue #52 path): the choice of addresses stays with the mail settings.
@@ -147,9 +147,9 @@ class MirrorhubTests(FdbCase):
         self.assertEqual([(s['from'], s['to']) for s in sent], [(self.state['brokers'][l['broker']]['alias'], self.state['brokers'][l['broker']]['email']) for l in letters])
         self.assertIn(letters[0]['ref'], sent[0]['subject'])
         self.assertEqual(self.state['requests'][letters[0]['ref']]['sent_ids'], ['<cf-1@' + HOST + '>'])  # Cloudflare's ID, for bounces
-        asked = len([c for c in self.espejito.calls if c[0] == '/app/api/mail/aliases'])
+        asked = len([c for c in self.espejito.calls if c[0] == '/api/mail/aliases'])
         tracker.aliases(self.state, self.state['profile'], [l['broker'] for l in letters])  # they have theirs: nothing asked
-        self.assertEqual(len([c for c in self.espejito.calls if c[0] == '/app/api/mail/aliases']), asked)
+        self.assertEqual(len([c for c in self.espejito.calls if c[0] == '/api/mail/aliases']), asked)
 
     def test_letters_written_before_get_their_address_when_sent(self):
         letter = tracker.prepare(self.state, 1)[0]
